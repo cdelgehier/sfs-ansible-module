@@ -1,0 +1,67 @@
+---
+name: Publish to Ansible Galaxy
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+jobs:
+  publish:
+    name: Build and publish collection
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Extract version from tag
+        id: version
+        run: |
+          VERSION="${GITHUB_REF#refs/tags/v}"
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "tag=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+
+      - name: Build collection
+        run: ansible-galaxy collection build
+
+      - name: Publish to Ansible Galaxy
+        run: ansible-galaxy collection publish cdelgehier-sfs-${{ steps.version.outputs.version }}.tar.gz --api-key=${{ secrets.ANSIBLE_GALAXY_TOKEN }}
+
+      - name: Extract changelog section
+        id: changelog
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          CHANGELOG_SECTION=$(awk -v tag="$TAG" '
+            /^## / {
+              if (found) exit
+              if (index($0, tag)) found=1
+              next
+            }
+            found {print}
+          ' CHANGELOG.md)
+
+          if [ -z "$CHANGELOG_SECTION" ]; then
+            CHANGELOG_SECTION=$(cat CHANGELOG.md)
+          fi
+          echo "$CHANGELOG_SECTION" > release_notes.md
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Release ${{ steps.version.outputs.tag }}
+          body_path: release_notes.md
+          tag_name: ${{ steps.version.outputs.tag }}
+          draft: false
+          prerelease: false
+          files: cdelgehier-sfs-${{ steps.version.outputs.version }}.tar.gz
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Summary
+        run: |
+          echo "✅ Published cdelgehier.sfs v${{ steps.version.outputs.version }} to Ansible Galaxy" >> $GITHUB_STEP_SUMMARY
+          echo "🏷️ GitHub Release: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ steps.version.outputs.tag }}" >> $GITHUB_STEP_SUMMARY

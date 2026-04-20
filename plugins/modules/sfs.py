@@ -1,20 +1,16 @@
 #!/usr/bin/python
-# -*- coding: utf-8 -*-
 
 
 # Copyright: (c) 2022, DELGEHIER Cedric <cedric.delgehier@gmail.com>
 # GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
 
-import requests
-import os
 import datetime
-from urlparse import urlparse
+import os
 import shutil
 import tempfile
+from urllib.parse import urlparse
 
-
-__metaclass__ = type
-
+import requests
 
 ANSIBLE_METADATA = {
     "metadata_version": "1.0",
@@ -37,7 +33,7 @@ options:
     type: bool
     description:
       - Enable TLS verification
-    default: False
+    default: True
     aliases: [ verify ]
 
   context:
@@ -93,7 +89,7 @@ requirements:
   - requests
   - os
   - datetime
-  - urlparse
+  - urllib.parse
   - shutil
   - tempfile
 
@@ -154,8 +150,7 @@ EXAMPLES = """
 
 """
 
-from ansible.module_utils.basic import AnsibleModule
-from ansible.module_utils.basic import env_fallback
+from ansible.module_utils.basic import AnsibleModule, env_fallback
 
 
 def parse_url(url):
@@ -180,7 +175,7 @@ def main():
         ),
         cert_verify=dict(
             type="bool",
-            default=False,
+            default=True,
             aliases=["verify"],
         ),
         local_file_path=dict(type="path", required=False),
@@ -214,7 +209,7 @@ def main():
     method = module.params.get("method")
     local_file_path = module.params.get("local_file_path")
     if local_file_path is None:
-        local_file_path = "{}/sfs".format(os.getcwd())
+        local_file_path = f"{os.getcwd()}/sfs"
     user = module.params.get("user")
     password = module.params.get("password")
     org = module.params.get("org")
@@ -229,8 +224,8 @@ def main():
     cert_verify = module.params.get("cert_verify")
 
     if remote_file_name is None:
-        date = datetime.datetime.now().strftime("%s")
-        remote_file_name = "{}_{}_{}".format(org, context, date)
+        date = int(datetime.datetime.now().timestamp())
+        remote_file_name = f"{org}_{context}_{date}"
 
     # headers
     headers = {
@@ -238,35 +233,33 @@ def main():
         "Accept": "application/json",
     }
     scheme, netloc, path = parse_url(url)
-    url = "{}://{}".format(scheme, netloc)
+    url = f"{scheme}://{netloc}"
 
     if method == "put":
         tempdir = tempfile.mkdtemp()
         tempzipfile = os.path.join(tempdir, remote_file_name)
-        zipname = "{}.zip".format(tempzipfile)
+        zipname = f"{tempzipfile}.zip"
         headers.pop("Content-Type")
-        command = "/files/{}/{}/".format(org, context)
+        command = f"/files/{org}/{context}/"
 
         try:
             shutil.make_archive(tempzipfile, format="zip", root_dir=local_file_path)
         except Exception as e:
-            module.fail_json(
-                msg="The local file {} cannot be created. {}".format(tempzipfile, e)
-            )
+            module.fail_json(msg=f"The local file {tempzipfile} cannot be created. {e}")
+            return
 
         try:
-            response = requests.post(
-                "{}{}".format(url, command),
-                headers=headers,
-                auth=(user, password),
-                verify=cert_verify,
-                data={"name": "uploadFile", "filename": zipname},
-                files={"uploadFile": open(zipname, "rb")},
-            )
+            with open(zipname, "rb") as fh:
+                response = requests.post(
+                    f"{url}{command}",
+                    headers=headers,
+                    auth=(user, password),
+                    verify=cert_verify,
+                    data={"name": "uploadFile", "filename": zipname},
+                    files={"uploadFile": fh},
+                )
         except Exception as e:
-            module.fail_json(
-                msg="The local file {} cannot be read. {}".format(tempzipfile, e)
-            )
+            module.fail_json(msg=f"The local file {tempzipfile} cannot be read. {e}")
         shutil.rmtree(tempdir)
 
         if response.ok:
@@ -284,10 +277,10 @@ def main():
             )
 
     if method == "get":
-        command = "/files/{}/{}/{}".format(org, context, remote_file_name)
+        command = f"/files/{org}/{context}/{remote_file_name}"
 
         response = requests.get(
-            "{}{}".format(url, command),
+            f"{url}{command}",
             headers=headers,
             auth=(user, password),
             verify=cert_verify,
@@ -295,7 +288,7 @@ def main():
 
         if response.ok:
             if not os.path.exists(local_file_path):
-                os.mkdir(local_file_path)
+                os.makedirs(local_file_path)
             content = response.content
             local_file_fullpath = os.path.join(local_file_path, remote_file_name)
             try:
@@ -306,11 +299,9 @@ def main():
                     changed=True,
                     code=response.status_code,
                 )
-            except FileNotFoundError as e:
+            except FileNotFoundError:
                 module.fail_json(
-                    msg="The local file {} can't be created.".format(
-                        local_file_fullpath
-                    )
+                    msg=f"The local file {local_file_fullpath} can't be created."
                 )
         else:
             module.fail_json(
@@ -320,10 +311,10 @@ def main():
             )
 
     if method == "delete":
-        command = "/files/{}/{}/{}".format(org, context, remote_file_name)
+        command = f"/files/{org}/{context}/{remote_file_name}"
 
         response = requests.delete(
-            "{}{}".format(url, command),
+            f"{url}{command}",
             headers=headers,
             auth=(user, password),
             verify=cert_verify,
@@ -344,17 +335,16 @@ def main():
             )
 
     if method in ["list_files", "file_most_recent"]:
-        command = "/files/{}/{}".format(org, context)
+        command = f"/files/{org}/{context}"
 
         response = requests.get(
-            "{}{}".format(url, command),
+            f"{url}{command}",
             headers=headers,
             auth=(user, password),
             verify=cert_verify,
         )
 
         if response.ok:
-
             if method == "file_most_recent":
                 listing = response.json()["files"]
                 latest = max(listing, key=lambda k: k["date"])
@@ -364,6 +354,7 @@ def main():
                     code=response.status_code,
                     file_most_recent=latest,
                 )
+                return
 
             module.exit_json(
                 changed=False,
@@ -374,7 +365,7 @@ def main():
             module.fail_json(
                 msg="Something went wrong...",
                 response=response.text,
-                url="{}{}".format(url, command),
+                url=f"{url}{command}",
                 code=response.status_code,
             )
 
@@ -382,7 +373,7 @@ def main():
         command = "/contexts"
 
         response = requests.get(
-            "{}{}".format(url, command),
+            f"{url}{command}",
             headers=headers,
             auth=(user, password),
             verify=cert_verify,
@@ -398,7 +389,7 @@ def main():
             module.fail_json(
                 msg="Something went wrong...",
                 response=response.text,
-                url="{}{}".format(url, command),
+                url=f"{url}{command}",
                 code=response.status_code,
             )
 

@@ -1,89 +1,109 @@
-[![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
-# Ansible Collection - cdelgehier.sfs
+![Ansible](https://img.shields.io/badge/Ansible-EE0000.svg?style=for-the-badge&logo=Ansible&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.14-3776AB.svg?style=for-the-badge&logo=Python&logoColor=white)
+![Task](https://img.shields.io/badge/Task-29BEB0.svg?style=for-the-badge&logo=Task&logoColor=white)
+![Ruff](https://img.shields.io/badge/Ruff-D7FF64.svg?style=for-the-badge&logo=Ruff&logoColor=black)
+![uv](https://img.shields.io/badge/uv-DE5FE9.svg?style=for-the-badge&logo=uv&logoColor=white)
+![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg?style=for-the-badge)
 
-This collection embeds a module allowing to manage basic actions with a tool like sfss.
+# Ansible Collection — cdelgehier.sfs
 
-## Requirements
+Ansible module for managing files on **Secure File Service (SFS)**: upload, download, list and delete.
 
-The dependencies are:
-- requests
-- os
-- datetime
-- urlparse
+## Network flow
 
-## Module Variables
+```mermaid
+flowchart LR
+    subgraph Controller
+        Ansible[Ansible Controller]
+    end
 
-If an essential variable is missing, the module will try to look in the execution environment.
+    subgraph SFS
+        API[SFS API<br>HTTPS :443]
+    end
 
-To define them just export them in the shell.
+    Ansible -->|"PUT /org/context/ (upload)"| API
+    Ansible -->|"GET /org/context/file (download)"| API
+    Ansible -->|"DELETE /org/context/file"| API
+    Ansible -->|"GET /org/ (list)"| API
 
-```shell
+    style Controller fill:#2d2d2d,stroke:#EE0000,color:#fff
+    style SFS fill:#2d2d2d,stroke:#3776AB,color:#fff
+```
+
+## Installation
+
+### From Ansible Galaxy
+
+```bash
+ansible-galaxy collection install cdelgehier.sfs
+```
+
+### From Git
+
+Add the collection to your `collections/requirements.yml`:
+
+```yaml
+---
+collections:
+  - name: cdelgehier.sfs
+    src: https://github.com/cdelgehier/sfs-ansible-module.git
+    type: git
+    version: v1.1.0
+```
+
+Then install:
+
+```bash
+ansible-galaxy collection install -r collections/requirements.yml
+```
+
+## Authentication
+
+The module uses three variables that can be set per-task or via environment variables:
+
+| Parameter  | Environment variable | Description |
+|------------|----------------------|-------------|
+| `url`      | `SFS_UPLOAD_URL`     | Base URL of the SFS API |
+| `user`     | `TOWER_USERNAME`     | Username for authentication |
+| `password` | `TOWER_PASSWORD`     | Password for authentication |
+
+```bash
 export SFS_UPLOAD_URL='https://secure-file-service.local'
-```
-
-```shell
 export TOWER_USERNAME='local_user'
-```
-
-```shell
 export TOWER_PASSWORD='MyP@5sW0RD'
 ```
 
+## Module parameters
+
+| Parameter          | Type   | Required | Default         | Description |
+|--------------------|--------|----------|-----------------|-------------|
+| `method`           | str    | no       | `put`           | Action: `put`, `get`, `delete`, `list_contexts`, `list_files`, `file_most_recent` |
+| `org`              | str    | yes      |                 | Organization namespace |
+| `context`          | str    | no       |                 | Context (folder) where files are stored |
+| `local_file_path`  | str    | no       | `$PWD/sfs`      | Local directory (source for upload, destination for download) |
+| `remote_file_name` | str    | no       | auto-generated  | Filename on SFS |
+| `url`              | str    | no       | `$SFS_UPLOAD_URL` | SFS API URL |
+| `user`             | str    | no       | `$TOWER_USERNAME` | Username |
+| `password`         | str    | no       | `$TOWER_PASSWORD` | Password |
+| `cert_verify`      | bool   | no       | `true`          | Enable TLS verification |
+
 ## Usage
 
-The use of environment variables greatly simplifies the writing of tasks but it is possible to specify these variables in each task.
+### Upload a file
 
-
-### Push a file in a context
 ```yaml
-- name: "Push file to a context"
-  sfs:
+- name: Push file to a context
+  cdelgehier.sfs.sfs:
     org: "{{ org }}"
     context: "{{ context }}"
     local_file_path: /path/to/folder
-    # remote_file_name: foo.zip
 ```
 
-### Delete a file in a context
-```yaml
-- name: "Delete a file from a context"
-  sfs:
-    method: delete
-    org: "{{ org }}"
-    context: "{{ context }}"
-    remote_file_name: test.zip
-```
-
-### Listing of all contexts for the organization
-```yaml
-- name: "List contexts"
-  sfs:
-    method: list_contexts
-    org: "{{ org }}"
-```
-
-### Listing of all files in a context
-```yaml
-- name: "List files in a context"
-  sfs:
-    method: list_files
-    org: "{{ org }}"
-    context: "{{ context }}"
-```
+### Download a file
 
 ```yaml
-- name: "Return the latest file in a context"
-  sfs:
-    method: file_most_recent
-    org: "{{ org }}"
-    context: "{{ context }}"
-```
-
-### Download a file from a context
-```yaml
-- name: "Get a file from a context"
-  sfs:
+- name: Get a file from a context
+  cdelgehier.sfs.sfs:
     method: get
     org: "{{ org }}"
     context: "{{ context }}"
@@ -91,10 +111,59 @@ The use of environment variables greatly simplifies the writing of tasks but it 
     local_file_path: /tmp
 ```
 
+### Delete a file
+
+```yaml
+- name: Delete a file from a context
+  cdelgehier.sfs.sfs:
+    method: delete
+    org: "{{ org }}"
+    context: "{{ context }}"
+    remote_file_name: test.zip
+```
+
+### List contexts
+
+```yaml
+- name: List contexts
+  cdelgehier.sfs.sfs:
+    method: list_contexts
+    org: "{{ org }}"
+```
+
+### List files in a context
+
+```yaml
+- name: List files in a context
+  cdelgehier.sfs.sfs:
+    method: list_files
+    org: "{{ org }}"
+    context: "{{ context }}"
+```
+
+### Get the most recent file
+
+```yaml
+- name: Return the latest file in a context
+  cdelgehier.sfs.sfs:
+    method: file_most_recent
+    org: "{{ org }}"
+    context: "{{ context }}"
+```
+
+## Development
+
+Requires [uv](https://docs.astral.sh/uv/) and [Task](https://taskfile.dev/).
+
+```bash
+task lint          # ruff check
+task test          # run tests with coverage
+```
+
 ## Changelog
 
-See changelog.
+See [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
-GNU GENERAL PUBLIC LICENSE v3
+GNU General Public License v3.0 — see [LICENSE](LICENSE).

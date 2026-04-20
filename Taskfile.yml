@@ -1,0 +1,30 @@
+version: '3'
+
+tasks:
+  test:
+    desc: Run tests
+    cmd: uv run pytest --no-cov -q
+
+  test:cov:
+    desc: Run tests with coverage
+    cmd: uv run pytest
+
+  lint:
+    desc: Lint with ruff
+    cmd: uv run ruff check plugins/
+
+  lint:fix:
+    desc: Lint and auto-fix with ruff
+    cmd: uv run ruff check --fix plugins/
+
+  install:
+    desc: Install dev dependencies
+    cmd: uv sync --all-groups
+
+  bump:
+    desc: Bump version (commitizen)
+    cmd: uv run cz bump --yes --annotated-tag --changelog
+
+  changelog:
+    desc: Preview next changelog entry
+    cmd: uv run cz changelog --dry-run --incremental
